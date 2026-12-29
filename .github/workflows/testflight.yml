@@ -14,6 +14,12 @@ on:
         description: Send it to TestFlight (otherwise only build and sign)
         type: boolean
         default: false
+      mac:
+        # GitHub had no xcode-27 Mac free twice on 2026-12-29. Apple is expected to want Xcode 27 from April 2027.
+        description: Which of GitHub's Macs to use
+        type: choice
+        options: [macos-26, xcode-27]
+        default: macos-26
 permissions:
   contents: read
 concurrency:
@@ -52,7 +58,7 @@ jobs:
           ASC_KEY: ${{ secrets.ASC_KEY }}
   build:
     needs: [decide, check]
-    runs-on: xcode-27
+    runs-on: ${{ inputs.mac || 'macos-26' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -87,7 +93,7 @@ jobs:
           retention-days: 1
   send:
     needs: build
-    runs-on: xcode-27
+    runs-on: ${{ inputs.mac || 'macos-26' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
