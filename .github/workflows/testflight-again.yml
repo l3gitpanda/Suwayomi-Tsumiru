@@ -6,6 +6,8 @@ on:
 permissions:
   contents: read
   actions: write
+  # GitHub's note on the job says why it was dropped.
+  checks: read
 concurrency:
   group: testflight-again
 jobs:

@@ -9,8 +9,13 @@ id=$(jq -r .id <<< "$last")
 if ! jq -e '.status == "completed" and .run_attempt < 30 and (now - (.created_at | fromdate)) < 72000' <<< "$last" > /dev/null; then
   echo "Nothing to start again."; exit 0
 fi
-no_mac=$(gh api "$runs/runs/$id/jobs" --jq '[.jobs[] | select(.conclusion == "cancelled" and (.runner_name // "") == "" and .started_at != null and .completed_at != null and ((.completed_at | fromdate) - (.started_at | fromdate)) >= 840)] | length')
-if [ "$no_mac" = 0 ]; then echo "Nothing to start again."; exit 0; fi
+jobs=$(gh api "$runs/runs/$id/jobs" --jq '.jobs[] | select(.conclusion == "cancelled" and (.runner_name // "") == "") | .id')
+no_mac=false
+for job in $jobs; do
+  notes=$(gh api "repos/$GITHUB_REPOSITORY/check-runs/$job/annotations" --jq '.[].message')
+  [[ "$notes" != *"not acquired by Runner"* ]] || no_mac=true
+done
+if [ "$no_mac" = false ]; then echo "Nothing to start again."; exit 0; fi
 echo "Run $id got no Mac."
 [ "${DRY:-}" = true ] || gh api -X POST "$runs/runs/$id/rerun-failed-jobs" > /dev/null
 echo "Started again."
