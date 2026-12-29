@@ -1,10 +1,11 @@
 name: TestFlight (own devices)
 # Builds a released version of Tsumiru and sends it to TestFlight, for internal testers only.
-# Once a day it sends a new release, or the same one again before its 90 days on TestFlight are over.
+# Every four hours it looks for something to send: a new release, or the same one again before its 90 days on TestFlight are over.
 # It can also be started by hand. The build job runs other people's code and never sees the Apple key.
 on:
   schedule:
-    - cron: '23 13 * * *'
+    # Looking is quick and does nothing when all is sent. The other times are for days when GitHub has no Mac free.
+    - cron: '23 1-23/4 * * *'
   workflow_dispatch:
     inputs:
       version:
