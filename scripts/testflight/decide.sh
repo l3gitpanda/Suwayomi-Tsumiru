@@ -1,6 +1,6 @@
 #!/bin/bash
 # Picks the version to build, and says whether there is anything to do.
-# The daily run builds only a release that wasn't sent yet, or one sent 50 days ago: TestFlight's builds stop working after 90.
+# The scheduled run builds only a release that wasn't sent yet, or one sent 50 days ago: TestFlight's builds stop working after 90.
 set -euo pipefail
 [ -n "$VERSION" ] || VERSION=$(gh api repos/Suwayomi/Suwayomi-Tsumiru/releases/latest --jq .tag_name)
 [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Not a version: $VERSION"; exit 1; }
