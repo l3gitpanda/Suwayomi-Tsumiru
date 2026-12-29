@@ -1,7 +1,10 @@
 name: TestFlight (own devices)
 # Builds a released version of Tsumiru and sends it to TestFlight, for internal testers only.
-# Runs only by hand. The build job runs other people's code and never sees the Apple key.
+# Once a day it sends a new release, or the same one again before its 90 days on TestFlight are over.
+# It can also be started by hand. The build job runs other people's code and never sees the Apple key.
 on:
+  schedule:
+    - cron: '23 13 * * *'
   workflow_dispatch:
     inputs:
       version:
@@ -24,9 +27,25 @@ concurrency:
 env:
   BUNDLE: io.github.l3gitpanda.tsumiru
 jobs:
-  check:
-    # Finds a wrong key, or a missing app ID or app record, before the long build.
+  decide:
     if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.pick.outputs.version }}
+      go: ${{ steps.pick.outputs.go }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: pick
+        run: scripts/testflight/decide.sh
+        env:
+          VERSION: ${{ inputs.version }}
+          BY_HAND: ${{ github.event_name != 'schedule' }}
+          GH_TOKEN: ${{ github.token }}
+  check:
+    needs: decide
+    # Finds a wrong key, or a missing app ID or app record, before the long build.
+    if: needs.decide.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -38,24 +57,14 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY: ${{ secrets.ASC_KEY }}
   build:
-    needs: check
+    needs: [decide, check]
     runs-on: ${{ inputs.mac || 'macos-26' }}
     timeout-minutes: 60
     steps:
-      - name: Pick the version
-        id: pick
-        env:
-          VERSION: ${{ inputs.version }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          [ -n "$VERSION" ] || VERSION=$(gh api repos/Suwayomi/Suwayomi-Tsumiru/releases/latest --jq .tag_name)
-          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Not a version: $VERSION"; exit 1; }
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "Building Tsumiru $VERSION" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@v4
         with:
           repository: Suwayomi/Suwayomi-Tsumiru
-          ref: refs/tags/${{ steps.pick.outputs.version }}
+          ref: refs/tags/${{ needs.decide.outputs.version }}
           persist-credentials: false
       - uses: subosito/flutter-action@v2
         with:
@@ -71,7 +80,7 @@ jobs:
           grep -q "$BUNDLE" "$p"
       - name: Build
         env:
-          VERSION: ${{ steps.pick.outputs.version }}
+          VERSION: ${{ needs.decide.outputs.version }}
           # Optional. Without it the app has no MyAnimeList recommendations.
           MAL_CLIENT_ID: ${{ secrets.MAL_CLIENT_ID }}
         # Apple takes each build number only once per version.
@@ -96,8 +105,29 @@ jobs:
       - name: Sign, and send if asked
         env:
           PYTHON: ${{ runner.temp }}/v/bin/python
-          UPLOAD: ${{ inputs.upload }}
+          UPLOAD: ${{ github.event_name == 'schedule' || inputs.upload }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY: ${{ secrets.ASC_KEY }}
         run: scripts/testflight/send.sh
+  note:
+    # The daily run reads this list. GitHub also stops daily runs after 60 days without a commit, and this is one.
+    needs: [decide, send]
+    if: github.event_name == 'schedule' || inputs.upload
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.decide.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Main as it is now, not as it was when the build started.
+          ref: ${{ github.event.repository.default_branch }}
+      - run: |
+          echo "$(date -u +%F) $VERSION" >> scripts/testflight/sent.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qm "Sent $VERSION to TestFlight" scripts/testflight/sent.txt
+          git pull -q --rebase && git push -q
