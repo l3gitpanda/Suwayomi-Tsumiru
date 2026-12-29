@@ -1,0 +1,95 @@
+name: TestFlight (own devices)
+# Builds a released version of Tsumiru and sends it to TestFlight, for internal testers only.
+# Runs only by hand. The build job runs other people's code and never sees the Apple key.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Tsumiru version to build, such as v1.8.0 (the latest release if empty)
+        default: ''
+      upload:
+        description: Send it to TestFlight (otherwise only build and sign)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: testflight
+env:
+  BUNDLE: io.github.l3gitpanda.tsumiru
+jobs:
+  check:
+    # Finds a wrong key, or a missing app ID or app record, before the long build.
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m venv "$RUNNER_TEMP/v" && "$RUNNER_TEMP/v/bin/pip" -q install pyjwt cryptography
+      - run: '"$RUNNER_TEMP/v/bin/python" scripts/testflight/check.py > /dev/null'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY: ${{ secrets.ASC_KEY }}
+  build:
+    needs: check
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - name: Pick the version
+        id: pick
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -n "$VERSION" ] || VERSION=$(gh api repos/Suwayomi/Suwayomi-Tsumiru/releases/latest --jq .tag_name)
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Not a version: $VERSION"; exit 1; }
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Building Tsumiru $VERSION" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@v4
+        with:
+          repository: Suwayomi/Suwayomi-Tsumiru
+          ref: refs/tags/${{ steps.pick.outputs.version }}
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version-file: .fvmrc
+          channel: stable
+      - run: flutter pub get
+      - run: flutter gen-l10n
+      - run: dart run build_runner build --delete-conflicting-outputs
+      - name: Use our own app ID
+        run: |
+          p=ios/Runner.xcodeproj/project.pbxproj
+          sed -i.bak "s/com\.suwayomi\.tachideskSorayomi/$BUNDLE/g" "$p"
+          grep -q "$BUNDLE" "$p"
+      - name: Build
+        env:
+          VERSION: ${{ steps.pick.outputs.version }}
+        # Apple takes each build number only once per version.
+        run: flutter build ipa --release --no-codesign --build-name="${VERSION#v}" --build-number="${{ github.run_number }}.${{ github.run_attempt }}"
+      - run: tar -C build/ios/archive -czf app.tgz Runner.xcarchive
+      - uses: actions/upload-artifact@v4
+        with:
+          name: archive
+          path: app.tgz
+          retention-days: 1
+  send:
+    needs: build
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: archive
+          path: in
+      - run: python3 -m venv "$RUNNER_TEMP/v" && "$RUNNER_TEMP/v/bin/pip" -q install pyjwt cryptography
+      - name: Sign, and send if asked
+        env:
+          PYTHON: ${{ runner.temp }}/v/bin/python
+          UPLOAD: ${{ inputs.upload }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY: ${{ secrets.ASC_KEY }}
+        run: scripts/testflight/send.sh
