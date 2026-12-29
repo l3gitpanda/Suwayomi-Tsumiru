@@ -37,6 +37,9 @@ jobs:
       go: ${{ steps.pick.outputs.go }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The list of sent versions as it is now: this run may have waited for another one.
+          ref: ${{ github.event.repository.default_branch }}
       - id: pick
         run: scripts/testflight/decide.sh
         env:
