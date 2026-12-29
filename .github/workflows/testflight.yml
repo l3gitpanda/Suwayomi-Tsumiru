@@ -78,6 +78,9 @@ jobs:
           p=ios/Runner.xcodeproj/project.pbxproj
           sed -i.bak "s/com\.suwayomi\.tachideskSorayomi/$BUNDLE/g" "$p"
           grep -q "$BUNDLE" "$p"
+      - name: Answer Apple's encryption question
+        # The owner's answer, so that updates don't wait for it: only standard, exempt encryption.
+        run: plutil -replace ITSAppUsesNonExemptEncryption -bool NO ios/Runner/Info.plist
       - name: Build
         env:
           VERSION: ${{ needs.decide.outputs.version }}
