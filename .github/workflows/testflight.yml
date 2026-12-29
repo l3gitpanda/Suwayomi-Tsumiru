@@ -14,12 +14,12 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: testflight
+  group: try
 env:
   BUNDLE: io.github.l3gitpanda.tsumiru
 jobs:
   build:
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 60
     steps:
       - name: Pick the version
