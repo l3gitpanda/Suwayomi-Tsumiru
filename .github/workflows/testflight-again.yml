@@ -1,7 +1,7 @@
 name: TestFlight, try again without a free Mac
 on:
   schedule:
-    - cron: '7,37 * * * *'
+    - cron: '13,43 * * * *'
   workflow_dispatch:
 permissions:
   contents: read

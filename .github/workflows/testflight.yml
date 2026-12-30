@@ -5,7 +5,7 @@ name: TestFlight (own devices)
 on:
   schedule:
     # Looking is quick and does nothing when all is sent. The other times are for days when GitHub has no Mac free.
-    - cron: '23 1-23/4 * * *'
+    - cron: '41 1,5,9,13,17,21 * * *'
   workflow_dispatch:
     inputs:
       version:
